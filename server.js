@@ -13,8 +13,6 @@ const __dirname = path.dirname(__filename);
 
 app.use(cors());
 app.use(express.json());
-
-// Serve the homepage from the root of the repository
 app.use(express.static(__dirname));
 
 app.get("/", (req, res) => {
@@ -22,7 +20,12 @@ app.get("/", (req, res) => {
 });
 
 const PORT = process.env.PORT || 8787;
+
+// Existing Odds API key
 const API_KEY = process.env.ODDS_API_KEY;
+
+// New PropLine API key
+const PROPLINE_API_KEY = process.env.PROPLINE_API_KEY;
 
 const SPORTS = {
   NFL: "americanfootball_nfl",
@@ -31,14 +34,24 @@ const SPORTS = {
   MLB: "baseball_mlb"
 };
 
+const PROPLINE_SPORTS = {
+  NFL: "football_nfl",
+  NBA: "basketball_nba",
+  NHL: "hockey_nhl",
+  MLB: "baseball_mlb"
+};
+
 app.get("/api/health", (_, res) => {
   res.json({
     ok: true,
-    configured: !!API_KEY,
-    provider: "The Odds API"
+    odds_api_configured: !!API_KEY,
+    propline_configured: !!PROPLINE_API_KEY,
+    odds_provider: "The Odds API",
+    splits_provider: "PropLine"
   });
 });
 
+// EXISTING ODDS ENDPOINT
 app.get("/api/odds/:sport", async (req, res) => {
   if (!API_KEY) {
     return res.status(503).json({
@@ -54,7 +67,9 @@ app.get("/api/odds/:sport", async (req, res) => {
     });
   }
 
-  const markets = (req.query.markets || "h2h,spreads,totals").toString();
+  const markets = (
+    req.query.markets || "h2h,spreads,totals"
+  ).toString();
 
   try {
     const url = new URL(
@@ -88,6 +103,84 @@ app.get("/api/odds/:sport", async (req, res) => {
   } catch (error) {
     res.status(502).json({
       error: "Odds provider request failed",
+      detail: error.message
+    });
+  }
+});
+
+// NEW PROPLINE BETTING SPLITS ENDPOINT
+app.get("/api/splits/:sport", async (req, res) => {
+  if (!PROPLINE_API_KEY) {
+    return res.status(503).json({
+      error: "PROPLINE_API_KEY is not configured."
+    });
+  }
+
+  const sport = PROPLINE_SPORTS[
+    req.params.sport.toUpperCase()
+  ];
+
+  if (!sport) {
+    return res.status(400).json({
+      error: "Unsupported sport"
+    });
+  }
+
+  const marketAliases = {
+    spread: "spread",
+    spreads: "spread",
+    moneyline: "moneyline",
+    h2h: "moneyline",
+    total: "total",
+    totals: "total"
+  };
+
+  const requestedMarket = (
+    req.query.market || "spread"
+  ).toString().toLowerCase();
+
+  const market = marketAliases[requestedMarket];
+
+  if (!market) {
+    return res.status(400).json({
+      error: "Market must be spread, moneyline, or total."
+    });
+  }
+
+  try {
+    const url = new URL(
+      `https://api.prop-line.com/v1/sports/${sport}/splits`
+    );
+
+    url.searchParams.set("market", market);
+
+    const upstream = await fetch(url, {
+      headers: {
+        "X-API-Key": PROPLINE_API_KEY,
+        "Accept": "application/json"
+      }
+    });
+
+    const body = await upstream.text();
+
+    res.status(upstream.status);
+
+    for (const header of [
+      "x-daily-limit",
+      "x-daily-used",
+      "x-daily-remaining",
+      "x-daily-reset",
+      "retry-after"
+    ]) {
+      const value = upstream.headers.get(header);
+      if (value) res.setHeader(header, value);
+    }
+
+    res.type("application/json").send(body);
+
+  } catch (error) {
+    res.status(502).json({
+      error: "PropLine request failed",
       detail: error.message
     });
   }
