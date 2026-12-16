@@ -4,7 +4,9 @@ import dotenv from "dotenv";
 dotenv.config();
 const app = express();
 app.use(cors());
-app.use(express.static("public"));
+app.use(express.static("public"));app.get("/", (_req, res) => {
+  res.sendFile("index.html", { root: "public" });
+});
 const PORT = process.env.PORT || 8787;
 const API_KEY = process.env.ODDS_API_KEY;
 const SPORTS = {
