@@ -10,18 +10,15 @@ dotenv.config();
 const app = express();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const publicDir = path.join(__dirname, "public");
 
 app.use(cors());
 app.use(express.json());
-app.use(express.static(publicDir));
+
+// Serve the homepage from the root of the repository
+app.use(express.static(__dirname));
 
 app.get("/", (req, res) => {
-  res.sendFile(path.join(publicDir, "index.html"), (err) => {
-    if (err) {
-      res.status(500).send("Line Watch: index.html could not be loaded.");
-    }
-  });
+  res.sendFile(path.join(__dirname, "index.html"));
 });
 
 const PORT = process.env.PORT || 8787;
@@ -52,7 +49,9 @@ app.get("/api/odds/:sport", async (req, res) => {
   const sport = SPORTS[req.params.sport.toUpperCase()];
 
   if (!sport) {
-    return res.status(400).json({ error: "Unsupported sport" });
+    return res.status(400).json({
+      error: "Unsupported sport"
+    });
   }
 
   const markets = (req.query.markets || "h2h,spreads,totals").toString();
@@ -75,20 +74,21 @@ app.get("/api/odds/:sport", async (req, res) => {
 
     res.status(upstream.status);
 
-    for (const h of [
+    for (const header of [
       "x-requests-remaining",
       "x-requests-used",
       "x-requests-last"
     ]) {
-      const v = upstream.headers.get(h);
-      if (v) res.setHeader(h, v);
+      const value = upstream.headers.get(header);
+      if (value) res.setHeader(header, value);
     }
 
     res.type("application/json").send(body);
-  } catch (e) {
+
+  } catch (error) {
     res.status(502).json({
       error: "Odds provider request failed",
-      detail: e.message
+      detail: error.message
     });
   }
 });
